@@ -1,0 +1,73 @@
+name: Preflight
+
+# Reusable check, called as the first job of each pipeline.
+#
+# Secrets are not copied when you use this repo as a template or fork it, so a fresh
+# copy has none. Without this check the first symptom is a bare "403 Forbidden" from
+# Boomi on a URL with a double slash (".../v1//Component/..."), which does not say
+# that a secret is missing. This job fails first, names every missing secret, and
+# links to where to add it.
+#
+# To require another secret: add it to the caller's `required_secrets` list AND to
+# the env block below (secrets can only be read by name).
+
+on:
+  workflow_call:
+    inputs:
+      required_secrets:
+        description: Space-separated names of secrets that must be set and non-empty
+        type: string
+        required: true
+
+jobs:
+  check-secrets:
+    name: Check required secrets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required secrets are set
+        env:
+          REQUIRED: ${{ inputs.required_secrets }}
+          REPO: ${{ github.repository }}
+          IS_FORK_PR: ${{ github.event.pull_request.head.repo.fork == true }}
+          BOOMI_USERNAME: ${{ secrets.BOOMI_USERNAME }}
+          BOOMI_PASSWORD: ${{ secrets.BOOMI_PASSWORD }}
+          BOOMI_ACCOUNT_ID: ${{ secrets.BOOMI_ACCOUNT_ID }}
+          BOOMI_FOLDER_NAME: ${{ secrets.BOOMI_FOLDER_NAME }}
+          BOOMI_ENV_DEV: ${{ secrets.BOOMI_ENV_DEV }}
+        run: |
+          missing=()
+          for name in $REQUIRED; do
+            value="${!name-}"
+            # A whitespace-only secret is as unusable as an empty one.
+            if [ -z "${value//[[:space:]]/}" ]; then
+              missing+=("$name")
+            fi
+          done
+
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "All required secrets are set: $REQUIRED"
+            exit 0
+          fi
+
+          settings_url="https://github.com/${REPO}/settings/secrets/actions"
+          for name in "${missing[@]}"; do
+            echo "::error title=Missing secret::${name} is not set. Add it at ${settings_url}"
+          done
+
+          {
+            echo "### Missing repository secrets"
+            echo
+            echo "This pipeline needs the following secrets, which are not set (or are empty):"
+            echo
+            for name in "${missing[@]}"; do echo "- \`${name}\`"; done
+            echo
+            echo "Add them under **Settings > Secrets and variables > Actions > New repository secret**: ${settings_url}"
+            echo
+            echo "Secrets are not copied when you use this repo as a template or fork it, so every copy has to add its own."
+            if [ "$IS_FORK_PR" = "true" ]; then
+              echo
+              echo "> This run was triggered by a pull request from a fork. GitHub never passes secrets to those runs, so it fails here by design."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit 1
