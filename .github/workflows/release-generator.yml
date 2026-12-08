@@ -9,8 +9,15 @@ on:
         default: ''
 
 jobs:
+  preflight:
+    uses: ./.github/workflows/preflight.yml
+    with:
+      required_secrets: "BOOMI_USERNAME BOOMI_PASSWORD BOOMI_ACCOUNT_ID BOOMI_FOLDER_NAME"
+    secrets: inherit
+
   generate:
     runs-on: ubuntu-latest
+    needs: preflight
     permissions:
       contents: write
 
