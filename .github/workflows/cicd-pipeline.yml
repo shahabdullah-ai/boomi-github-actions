@@ -196,9 +196,11 @@ jobs:
 
   deploy-prod:
     runs-on: ubuntu-latest
-    needs: deploy-stg
+    needs: [deploy-dev, test-dev, deploy-stg]
     environment: prod
-    if: ${{ always() && needs.deploy-dev.result == 'success' && vars.BOOMI_ENV_PROD != '' }}
+    # Every upstream stage must have succeeded or been intentionally skipped (test-dev and
+    # deploy-stg are optional). A failed test or staging deploy must never reach PROD.
+    if: ${{ always() && needs.deploy-dev.result == 'success' && (needs.test-dev.result == 'success' || needs.test-dev.result == 'skipped') && (needs.deploy-stg.result == 'success' || needs.deploy-stg.result == 'skipped') && vars.BOOMI_ENV_PROD != '' }}
     steps:
       - uses: actions/checkout@v4
 
